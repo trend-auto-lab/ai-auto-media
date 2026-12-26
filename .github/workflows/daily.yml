@@ -1,0 +1,28 @@
+name: Daily trend draft
+on:
+  schedule:
+    - cron: '13 22 * * *' # 07:13 JST (best effort)
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  create:
+    if: ${{ github.event_name == 'workflow_dispatch' || vars.ENABLE_DAILY_DRAFTS == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Generate draft with Gemini free tier
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: python src/main.py
+      - name: Store drafts for review
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: trend-draft-${{ github.run_id }}
+          path: output/
+          retention-days: 14
