@@ -1,0 +1,9 @@
+# Never upload credentials or generated authentication files
+.env
+*.secret
+client_secret*.json
+credentials*.json
+*token*.json
+output/
+__pycache__/
+*.pyc
