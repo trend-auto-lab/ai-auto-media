@@ -67,8 +67,17 @@ def upload_draft(title, html):
     }).encode()
     req = urllib.request.Request('https://oauth2.googleapis.com/token', data=post_data,
                                  headers={'Content-Type': 'application/x-www-form-urlencoded'}, method='POST')
-    with urllib.request.urlopen(req, timeout=30) as response:
-        access_token = json.load(response)['access_token']
+    try:
+        with urllib.request.urlopen(req, timeout=30) as response:
+            access_token = json.load(response)['access_token']
+    except urllib.error.HTTPError as exc:
+        try:
+            code = json.load(exc).get('error')
+        except (ValueError, AttributeError):
+            code = None
+        known_codes = ('invalid_grant', 'invalid_client', 'unauthorized_client', 'invalid_request')
+        reason = code if code in known_codes else 'unknown_error'
+        raise SystemExit(f'Google OAuth token exchange failed: HTTP {exc.code} ({reason}).') from None
     base = f'https://www.googleapis.com/blogger/v3/blogs/{urllib.parse.quote(BLOG_ID, safe="")}/posts'
     # Compare titles in existing drafts and published posts. Abort rather than duplicate when listing fails.
     for status in ('draft', 'live'):
