@@ -1,5 +1,7 @@
-import os, json, re, html, pathlib, datetime, sys, urllib.request, urllib.parse, xml.etree.ElementTree as ET
+import os, json, html, pathlib, datetime, sys, urllib.request, urllib.parse, xml.etree.ElementTree as ET
 import urllib.error
+
+from editorial_images import figure_for, validate_text_html
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 OUT = ROOT / 'output'
 OUT.mkdir(exist_ok=True)
@@ -34,7 +36,7 @@ if not KEY:
     raise SystemExit('GEMINI_API_KEY is not set.')
 if len(items) < 3:
     raise SystemExit('Not enough trend candidates.')
-prompt='''あなたは日本語のニュース解説編集者。エンタメ・テレビ・配信・SNSの候補から、同じ話題を扱う異なる情報源の見出しを優先して1件選ぶ。「何が起きた？」「なぜ話題？」「次にどこを確認すればいい？」を簡潔にまとめ、確認できない項目は確認待ちと書く。未確認の噂や個人への憶測、容姿や服装への反響だけの記事、ゴシップは対象外。番組・配信・イベントの公式発表や作品の公開情報など、読者が次に取れる行動があるテーマを優先する。対象がなければ {"skip":true} を返す。検索見出しのみから未確認の製品仕様・価格・発売日・性能を断定しない。情報源が見出しだけなのでニュース本文の事実を作らない。アフィリエイトリンクや実使用体験を偽装しない。記事は見出し由来の確認できる情報と、一般的な検討方法・比較観点を明確に分ける。投資・健康・政治・災害・犯罪・著作権問題の強い話題は選ばない。誇張やクリックベイトを避ける。出力はJSONオブジェクトのみ、キーは title, summary, article_html, video_script, source_urls, uncertainty_notes。article_htmlはh2/p/ulなど安全な基本HTMLのみ、少なくとも具体的な読者のチェックリストを含める。引用元URLは下記の候補からのみ使用。日本語で書く。\n候補:\n'''+json.dumps(items[:25],ensure_ascii=False)
+prompt='''あなたは日本語のニュース解説編集者。エンタメ・テレビ・配信・SNSの候補から、同じ話題を扱う異なる情報源の見出しを優先して1件選ぶ。「何が起きた？」「なぜ話題？」「次にどこを確認すればいい？」を簡潔にまとめ、確認できない項目は確認待ちと書く。未確認の噂や個人への憶測、容姿や服装への反響だけの記事、ゴシップは対象外。番組・配信・イベントの公式発表や作品の公開情報など、読者が次に取れる行動があるテーマを優先する。対象がなければ {"skip":true} を返す。検索見出しのみから未確認の製品仕様・価格・発売日・性能を断定しない。情報源が見出しだけなのでニュース本文の事実を作らない。アフィリエイトリンクや実使用体験を偽装しない。記事は見出し由来の確認できる情報と、一般的な検討方法・比較観点を明確に分ける。投資・健康・政治・災害・犯罪・著作権問題の強い話題は選ばない。誇張やクリックベイトを避ける。出力はJSONオブジェクトのみ、キーは title, summary, article_html, video_script, source_urls, uncertainty_notes。article_htmlには属性のないh2/p/ul/li/strongなどの基本HTMLだけを使用し、画像・動画・リンクは入れない。少なくとも具体的な読者のチェックリストを含める。引用元URLは下記の候補からのみ使用。日本語で書く。\n候補:\n'''+json.dumps(items[:25],ensure_ascii=False)
 body={'contents':[{'parts':[{'text':prompt}]}], 'generationConfig':{'responseMimeType':'application/json','temperature':0.35,'maxOutputTokens':4000}}
 url='https://generativelanguage.googleapis.com/v1beta/models/'+MODEL+':generateContent'
 req=urllib.request.Request(url,data=json.dumps(body).encode(),headers={'Content-Type':'application/json','x-goog-api-key':KEY},method='POST')
@@ -50,8 +52,11 @@ if obj.get('skip') is True:
 if not isinstance(obj.get('source_urls'),list) or not obj['source_urls'] or any(u not in [i['link'] for i in items] for u in obj['source_urls']):
  raise SystemExit('Source verification failed; output withheld.')
 article=obj['article_html']
-if re.search(r'<\s*(script|iframe|object|embed|form|style)\b',article,re.I):
- raise SystemExit('Unsafe HTML; output withheld.')
+try:
+ validate_text_html(article)
+except ValueError as exc:
+ raise SystemExit(str(exc)) from None
+article = figure_for(obj['title']) + article
 stamp=now.strftime('%Y-%m-%d')
 folder=OUT/stamp
 folder.mkdir(exist_ok=True)
